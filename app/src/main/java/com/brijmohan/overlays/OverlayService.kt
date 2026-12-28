@@ -1,4 +1,4 @@
-package com.mascot.overlay
+package com.brijmohan.overlays
 
 import android.app.*
 import android.content.*
@@ -14,13 +14,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 
 class OverlayService : Service() {
+    companion object { var running = false; var moving = false }
     private val prefs by lazy { getSharedPreferences("m", MODE_PRIVATE) }
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private lateinit var player: ExoPlayer
     private lateinit var view: TextureView
     private lateinit var lp: WindowManager.LayoutParams
     private var renderer: AlphaRenderer? = null
-    private var moving = false
     private var aspect = 1f
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -33,6 +33,8 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        moving = false
+        running = true
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("o", "Overlay", NotificationManager.IMPORTANCE_LOW))
         startForeground(1, notification())
@@ -66,8 +68,6 @@ class OverlayService : Service() {
 
         lp = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT)
         lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = prefs.getInt("x", 20)
-        lp.y = prefs.getInt("y", 600)
         applyMode()
         resize(false)
         wm.addView(view, lp)
@@ -88,6 +88,7 @@ class OverlayService : Service() {
                     load()
                 }
             }
+            "place" -> resize()
             "stop" -> { stopSelf(); return START_NOT_STICKY }
             else -> { load(); resize() }
         }
@@ -99,7 +100,7 @@ class OverlayService : Service() {
 
     private fun load() {
         val c = clips()
-        val f = c.find { it.name == prefs.getString("clip", null) } ?: c.firstOrNull() ?: return
+        val f = c.find { it.name == prefs.getString("clip", null) } ?: c.firstOrNull() ?: run { stopSelf(); return }
         player.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
         player.prepare()
         player.play()
@@ -108,8 +109,15 @@ class OverlayService : Service() {
     private fun resize(update: Boolean = true) {
         lp.width = resources.displayMetrics.widthPixels * prefs.getInt("size", 35) / 100
         lp.height = (lp.width * aspect).toInt()
+        lp.x = (prefs.getFloat("px", 0f) * spanX()).toInt()
+        lp.y = (prefs.getFloat("py", 0.7f) * spanY()).toInt()
         if (update) wm.updateViewLayout(view, lp)
     }
+
+    private fun spanX() = maxOf(1, resources.displayMetrics.widthPixels - lp.width)
+    private fun spanY() = maxOf(1, resources.displayMetrics.heightPixels - lp.height)
+
+    override fun onConfigurationChanged(c: android.content.res.Configuration) { resize() }
 
     private fun applyMode() {
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -129,10 +137,10 @@ class OverlayService : Service() {
                     wm.updateViewLayout(view, lp)
                 }
                 MotionEvent.ACTION_UP -> {
-                    val max = resources.displayMetrics.widthPixels - lp.width
-                    if (lp.x < 80) lp.x = 0 else if (lp.x > max - 80) lp.x = max
+                    if (lp.x < 80) lp.x = 0 else if (lp.x > spanX() - 80) lp.x = spanX()
                     wm.updateViewLayout(view, lp)
-                    prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply()
+                    prefs.edit().putFloat("px", (lp.x.toFloat() / spanX()).coerceIn(0f, 1f))
+                        .putFloat("py", (lp.y.toFloat() / spanY()).coerceIn(0f, 1f)).apply()
                 }
             }
             true
@@ -155,6 +163,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         unregisterReceiver(screenReceiver)
         wm.removeView(view)
         player.release()

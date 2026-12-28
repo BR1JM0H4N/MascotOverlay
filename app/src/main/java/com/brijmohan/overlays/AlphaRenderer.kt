@@ -1,4 +1,4 @@
-package com.mascot.overlay
+package com.brijmohan.overlays
 
 import android.graphics.SurfaceTexture
 import android.opengl.*

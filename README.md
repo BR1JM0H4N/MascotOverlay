@@ -1,4 +1,4 @@
-# Mascot Overlay
+# Overlays
 Push to GitHub, open Actions > Build APK, download the artifact, unzip and install.
 
 Convert a transparent VP9 WebM (colour left, alpha right):
