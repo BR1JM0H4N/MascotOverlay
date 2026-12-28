@@ -14,9 +14,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 
 class OverlayService : Service() {
-    companion object { var running = false; var moving = false }
+    companion object { var running = false; var moving = false; var current: OverlayService? = null }
+    private var full = false
+    private var attached = false
     private val prefs by lazy { getSharedPreferences("m", MODE_PRIVATE) }
-    private val wm by lazy { getSystemService(WindowManager::class.java) }
+    private lateinit var wm: WindowManager
     private lateinit var player: ExoPlayer
     private lateinit var view: TextureView
     private lateinit var lp: WindowManager.LayoutParams
@@ -51,7 +53,22 @@ class OverlayService : Service() {
                 }
             })
         }
-        view = TextureView(this).apply { isOpaque = false }
+        attach()
+        current = this
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
+        })
+    }
+
+    private fun wantsFull() = prefs.getBoolean("full", false) && FullOpacityService.instance != null
+
+    private fun attach() {
+        full = wantsFull()
+        val host: Context = if (full) FullOpacityService.instance!! else this
+        wm = host.getSystemService(WindowManager::class.java)
+        val type = if (full) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        view = TextureView(host).apply { isOpaque = false }
         view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
                 renderer = AlphaRenderer(s, w, h) { input -> player.setVideoSurface(input) }
@@ -66,18 +83,29 @@ class OverlayService : Service() {
             override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
         }
 
-        lp = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT)
+        lp = WindowManager.LayoutParams(1, 1, type, 0, PixelFormat.TRANSLUCENT)
         lp.gravity = Gravity.TOP or Gravity.START
         applyMode()
         resize(false)
-        wm.addView(view, lp)
         drag()
-        registerReceiver(screenReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
-        })
+        attached = runCatching { wm.addView(view, lp) }.isSuccess
+        if (!attached) stopSelf()
+    }
+
+    private fun detach() {
+        if (attached) runCatching { wm.removeViewImmediate(view) }
+        attached = false
+    }
+
+    /** Moves the overlay to the right kind of window when the mode changes. */
+    fun sync() {
+        if (full == wantsFull()) return
+        detach()
+        if (!wantsFull() && !android.provider.Settings.canDrawOverlays(this)) stopSelf() else attach()
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        sync()
         when (i?.action) {
             "move" -> { moving = !moving; applyMode(); wm.updateViewLayout(view, lp) }
             "next" -> {
@@ -123,7 +151,7 @@ class OverlayService : Service() {
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         lp.flags = if (moving) base else base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         // Android 12+ only passes touches through if opacity is at most 0.8
-        lp.alpha = if (moving) 1f else 0.8f
+        lp.alpha = if (moving || full) 1f else 0.8f
     }
 
     private fun drag() {
@@ -165,7 +193,8 @@ class OverlayService : Service() {
     override fun onDestroy() {
         running = false
         unregisterReceiver(screenReceiver)
-        wm.removeView(view)
+        current = null
+        detach()
         player.release()
         super.onDestroy()
     }

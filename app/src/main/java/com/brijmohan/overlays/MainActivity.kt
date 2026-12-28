@@ -71,10 +71,13 @@ private fun Screen(tick: Int) {
         prefs.edit().putFloat("px", x).putFloat("py", y).apply()
         send("place")
     }
+    var full by remember { mutableStateOf(prefs.getBoolean("full", false)) }
+    val granted = remember(tick) { FullOpacityService.instance != null }
+    fun openAccessibility() = ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     fun toggle() {
         if (running) {
             ctx.stopService(Intent(ctx, OverlayService::class.java)); running = false; moving = false
-        } else if (!Settings.canDrawOverlays(ctx)) {
+        } else if (!(full && FullOpacityService.instance != null) && !Settings.canDrawOverlays(ctx)) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)))
         } else if (clips.isEmpty()) toast("Import a clip first")
         else { running = true; send() }
@@ -121,6 +124,26 @@ private fun Screen(tick: Int) {
                         FilledTonalButton(enabled = running, onClick = { moving = !moving; send("move") }) {
                             Text(if (moving) "Lock" else "Drag to move")
                         }
+                    }
+                }
+            }
+            item {
+                Section("Opacity") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Full opacity", Modifier.weight(1f))
+                        Switch(full, onCheckedChange = {
+                            full = it
+                            prefs.edit().putBoolean("full", it).apply()
+                            send()
+                            if (it && !granted) openAccessibility()
+                        })
+                    }
+                    Text(
+                        "Uses an accessibility service only to draw the mascot. It reads nothing on your screen. " +
+                            "Off: 80% opacity so touches pass through.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (full && !granted) TextButton(onClick = { openAccessibility() }) {
+                        Text("Turn on Overlays in Accessibility settings")
                     }
                 }
             }

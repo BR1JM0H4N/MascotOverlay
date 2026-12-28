@@ -13,5 +13,10 @@
     <service android:name=".OverlayService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Floating mascot overlay"/>
     </service>
+    <service android:name=".FullOpacityService" android:exported="true" android:label="Overlays"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility"/>
+    </service>
   </application>
 </manifest>
